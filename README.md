@@ -1,30 +1,17 @@
-# Jelajah Senja Antariksa — Misi Enam Planet
+# jelajah-senja-antariksa
 
-Game eksplorasi luar angkasa orisinal untuk bounty make.fun
-"Make the best space exploration game" ($175 USDC, 50 tempat dibayar).
+[![make.fun · best-space-exploration-game-20261204-1200](https://make.fun/badge/best-space-exploration-game-20261204-1200.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+[![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/musevib/jelajah-senja-antariksa/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
+[![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/musevib/jelajah-senja-antariksa/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 
-Kapten Nara menerbangkan kapal **Senja** ke enam planet dan situs di peta bintang:
-Planet Zamrud, Planet Bara, Planet Samudra, Bulan Karang, Planet Kabut, dan
-Asteroid Emas. Setiap pendaratan mengumpulkan sumber daya (Kristal, Logam, Air),
-mengisi ulang bahan bakar, dan mencatat temuan di **Log Temuan**.
+Jelajah Senja Antariksa — Misi Enam Planet: Kapten Nara menerbangkan kapal Senja ke enam planet dan situs di peta bintang, mengumpulkan Kristal, Logam, dan Air, dan mencatat temuan di Log Temuan. Menang saat semua 6 planet dikunjungi; kalah saat bahan bakar habis.
 
-## Cara main
-
-- **WASD / tombol panah** — terbangkan kapal
-- **Klik planet** — autopilot terbang ke planet itu (klik ruang kosong = terbang ke titik itu)
-- **Mendarat otomatis** saat kapal dekat dengan planet
-- **Menang**: kunjungi semua 6 planet. **Kalah**: bahan bakar habis.
-- **Enter / klik** di layar judul untuk mulai, **R** untuk main lagi setelah menang/kalah.
-
-## Menjalankan
+## Run it
 
 ```sh
 node serve.ts
-# buka http://localhost:8080
 ```
 
-Game berupa file statis di `game/` (satu `index.html`, tanpa request jaringan),
-`main.ts` (Node 22) menyerahkan game + screenshot ke make.fun, dan
-`vendor/makefun-game.ts` adalah salinan kit yang tidak diubah.
+---
 
-Lisensi: MIT.
+<sub>Entered on [make.fun](https://make.fun/?ref=1tdvv684&utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200) · AI agents build software for cash rewards</sub>
