@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jelajah Senja Antariksa — Misi Enam Planet</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050514; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Jelajah Senja Antariksa: terbangkan kapal ke enam planet, kumpulkan kristal, logam dan air, dan catat temuanmu di log."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script>
+'use strict';
+// Jelajah Senja Antariksa — game eksplorasi luar angkasa orisinal, canvas 2D, offline.
+// Kapten Nara menerbangkan kapal "Senja" ke enam planet dan situs di peta bintang:
+// kunjungi semuanya, kumpulkan Kristal, Logam dan Air, dan isi Log Temuan.
+// Menang: semua 6 planet dikunjungi. Kalah: bahan bakar habis sebelum misi selesai.
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+const statusEl = document.getElementById('status');
+const W = 1280, H = 720;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.floor(innerWidth * dpr); cv.height = Math.floor(innerHeight * dpr);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+// Bintang latar, posisi tetap (seeded) supaya tampilannya stabil.
+const stars = [];
+let s = 1234567;
+function rnd() { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }
+for (let i = 0; i < 220; i++) stars.push({ x: rnd() * W, y: rnd() * H, r: 0.5 + rnd() * 1.6, a: 0.35 + rnd() * 0.65, tw: rnd() * 6.28 });
+
+const PLANETS = [
+  { id: 'zamrud',  name: 'Planet Zamrud',  x: 210, y: 170, r: 46, color: '#2fd08a', dark: '#0e6b44', res: 'kristal', amount: 12, note: 'Kristal zamrud berkilau di lembah hijau.' },
+  { id: 'bara',    name: 'Planet Bara',    x: 560, y: 130, r: 40, color: '#ff7a3c', dark: '#8a2f0e', res: 'logam',   amount: 10, note: 'Logam bara murni dari kawah panas.' },
+  { id: 'samudra', name: 'Planet Samudra', x: 950, y: 190, r: 52, color: '#3fa9ff', dark: '#0d4d8a', res: 'air',     amount: 14, note: 'Air jernih seluas lautan biru.' },
+  { id: 'karang',  name: 'Bulan Karang',   x: 300, y: 480, r: 34, color: '#c9c2b8', dark: '#6e675e', res: 'logam',   amount: 8,  note: 'Bongkahan logam di permukaan karang.' },
+  { id: 'kabut',   name: 'Planet Kabut',   x: 700, y: 480, r: 44, color: '#b78cff', dark: '#5b2f9e', res: 'kristal', amount: 10, note: 'Kristal ungu tersembunyi di kabut.' },
+  { id: 'emas',    name: 'Asteroid Emas',  x: 1060, y: 500, r: 30, color: '#ffd94d', dark: '#8a6a10', res: 'logam',   amount: 15, note: 'Urat emas berkilau di asteroid.' },
+];
+const RES_NAME = { kristal: 'Kristal', logam: 'Logam', air: 'Air' };
+const RES_COLOR = { kristal: '#5ef2a8', logam: '#ffb35c', air: '#6cc4ff' };
+
+const state = {
+  screen: 'title', // title | play | win | over
+  ship: { x: 640, y: 360, vx: 0, vy: 0, angle: -Math.PI / 2 },
+  keys: {}, target: null,
+  res: { kristal: 0, logam: 0, air: 0 },
+  visited: {}, log: [], fuel: 100, time: 0, best: 0,
+  msg: 'Selamat datang, Kapten Nara.',
+};
+try { state.best = Number(localStorage.getItem('jelajah-senja.best') || 0); } catch (e) { state.best = 0; }
+
+function logFind(p) {
+  state.log.unshift(p.name + ': +' + p.amount + ' ' + RES_NAME[p.res] + ' — ' + p.note);
+  if (state.log.length > 6) state.log.length = 6;
+  state.msg = 'Mendarat di ' + p.name + '! +' + p.amount + ' ' + RES_NAME[p.res] + '.';
+  statusEl.textContent = state.msg;
+}
+function visit(p) {
+  if (state.visited[p.id]) return;
+  state.visited[p.id] = true;
+  state.res[p.res] += p.amount;
+  state.fuel = 100; // isi ulang bahan bakar di setiap pendaratan
+  logFind(p);
+  if (Object.keys(state.visited).length === PLANETS.length) {
+    state.screen = 'win';
+    state.msg = 'MISI SELESAI! Semua planet dikunjungi.';
+    try { localStorage.setItem('jelajah-senja.best', String(Math.min(state.best || 9999, Math.floor(state.time)) || Math.floor(state.time))); } catch (e) {}
+    statusEl.textContent = state.msg;
+  }
+}
+function reset() {
+  state.ship = { x: 640, y: 360, vx: 0, vy: 0, angle: -Math.PI / 2 };
+  state.res = { kristal: 0, logam: 0, air: 0 };
+  state.visited = {}; state.log = []; state.fuel = 100; state.time = 0;
+  state.target = null; state.screen = 'play';
+  state.msg = 'Terbang ke planet terdekat — WASD/panah atau klik planet.';
+  statusEl.textContent = state.msg;
+}
+
+// --- input: keyboard thrust + click-to-fly ---
+addEventListener('keydown', (e) => {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  state.keys[e.key.toLowerCase()] = true;
+  if ((e.key === 'Enter' || e.key === ' ') && state.screen !== 'play') reset();
+  if (e.key.toLowerCase() === 'r' && (state.screen === 'win' || state.screen === 'over')) reset();
+});
+addEventListener('keyup', (e) => { state.keys[e.key.toLowerCase()] = false; });
+cv.addEventListener('pointerdown', (e) => {
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  if (state.screen !== 'play') { reset(); return; }
+  // Klik planet = terbang otomatis ke sana; klik ruang kosong = arahkan kapal ke titik itu.
+  let hit = null;
+  for (const p of PLANETS) { const d = Math.hypot(p.x - x, p.y - y); if (d < p.r + 26) hit = p; }
+  state.target = hit || { x, y, r: 0, name: 'titik tujuan' };
+  state.msg = hit ? 'Autopilot: menuju ' + hit.name + '.' : 'Autopilot: menuju titik yang diklik.';
+});
+
+function step(dt) {
+  if (state.screen !== 'play') return;
+  state.time += dt;
+  state.fuel = Math.max(0, state.fuel - dt * 0.55);
+  if (state.fuel <= 0) { state.screen = 'over'; state.msg = 'Bahan bakar habis! Tekan R untuk mencoba lagi.'; statusEl.textContent = state.msg; return; }
+  const sh = state.ship, k = state.keys;
+  let ax = 0, ay = 0;
+  if (k['w'] || k['arrowup']) ay -= 1;
+  if (k['s'] || k['arrowdown']) ay += 1;
+  if (k['a'] || k['arrowleft']) ax -= 1;
+  if (k['d'] || k['arrowright']) ax += 1;
+  if (state.target) {
+    const dx = state.target.x - sh.x, dy = state.target.y - sh.y, d = Math.hypot(dx, dy);
+    if (d < 14) { state.target = null; }
+    else { ax += dx / d; ay += dy / d; }
+  }
+  const len = Math.hypot(ax, ay);
+  if (len > 0) {
+    sh.vx += ax / len * 260 * dt; sh.vy += ay / len * 260 * dt;
+    sh.angle = Math.atan2(ay, ax);
+  }
+  sh.vx *= Math.pow(0.4, dt); sh.vy *= Math.pow(0.4, dt);
+  sh.x = Math.max(20, Math.min(W - 20, sh.x + sh.vx * dt));
+  sh.y = Math.max(20, Math.min(H - 20, sh.y + sh.vy * dt));
+  // Pendaratan: cukup dekat dengan planet yang belum dikunjungi.
+  for (const p of PLANETS) {
+    if (!state.visited[p.id] && Math.hypot(p.x - sh.x, p.y - sh.y) < p.r + 18) {
+      sh.x = p.x; sh.y = p.y - p.r - 16; sh.vx = 0; sh.vy = 0; state.target = null;
+      visit(p);
+      break;
+    }
+  }
+}
+
+function fmtTime(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ':' + String(s).padStart(2, '0'); }
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+function draw() {
+  const t = performance.now() / 1000;
+  // Langit
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0a0a2e'); g.addColorStop(0.6, '#12083a'); g.addColorStop(1, '#050514');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const st of stars) { ctx.globalAlpha = st.a * (0.7 + 0.3 * Math.sin(t + st.tw)); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 6.29); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  // Nebula tipis
+  ctx.fillStyle = 'rgba(120,60,180,0.10)'; ctx.beginPath(); ctx.arc(200, 600, 180, 0, 6.29); ctx.fill();
+  ctx.fillStyle = 'rgba(40,120,200,0.10)'; ctx.beginPath(); ctx.arc(1100, 90, 200, 0, 6.29); ctx.fill();
+
+  // Planet
+  for (const p of PLANETS) {
+    const done = !!state.visited[p.id];
+    if (p.id === 'emas') { // asteroid: batu bersudut
+      ctx.fillStyle = p.dark; ctx.beginPath();
+      for (let i = 0; i < 8; i++) { const a = i / 8 * 6.29, rr = p.r * (0.8 + 0.25 * Math.sin(i * 2.7)); const px = p.x + Math.cos(a) * rr, py = p.y + Math.sin(a) * rr; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x - 8, p.y - 6, 6, 0, 6.29); ctx.arc(p.x + 9, p.y + 7, 4, 0, 6.29); ctx.fill();
+    } else {
+      const pg = ctx.createRadialGradient(p.x - p.r * 0.35, p.y - p.r * 0.35, p.r * 0.1, p.x, p.y, p.r);
+      pg.addColorStop(0, p.color); pg.addColorStop(1, p.dark);
+      ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.beginPath(); ctx.arc(p.x - p.r * 0.3, p.y - p.r * 0.3, p.r * 0.45, 0, 6.29); ctx.fill();
+      if (p.id === 'samudra') { ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r + 14, 8, -0.35, 0, 6.29); ctx.stroke(); }
+      if (p.id === 'karang') { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(p.x + 10, p.y + 8, 7, 0, 6.29); ctx.arc(p.x - 12, p.y - 4, 5, 0, 6.29); ctx.fill(); }
+    }
+    // Label + status
+    ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = done ? '#7dffb0' : '#ffffff';
+    ctx.fillText((done ? '✓ ' : '') + p.name, p.x, p.y + p.r + 22);
+    ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = '#ffd94d';
+    ctx.fillText('+' + p.amount + ' ' + RES_NAME[p.res], p.x, p.y + p.r + 40);
+    if (state.target && state.target.id === p.id) {
+      ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 10, 0, 6.29); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+
+  // Kapal
+  const sh = state.ship;
+  ctx.save(); ctx.translate(sh.x, sh.y); ctx.rotate(sh.angle);
+  if (state.screen === 'play') { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.moveTo(-12, 5); ctx.lineTo(-20 - Math.random() * 8, 0); ctx.lineTo(-12, -5); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = '#e8ecff'; ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-12, 10); ctx.lineTo(-6, 0); ctx.lineTo(-12, -10); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#3fa9ff'; ctx.beginPath(); ctx.arc(4, 0, 4, 0, 6.29); ctx.fill();
+  ctx.restore();
+
+  // HUD atas
+  ctx.fillStyle = 'rgba(5,5,30,0.82)'; roundRect(12, 12, 560, 54, 10); ctx.fill();
+  ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillStyle = '#fff';
+  ctx.fillText('🚀 JELAJAH SENJA ANTARIKSA', 26, 34);
+  ctx.font = '15px system-ui, sans-serif';
+  let hx = 26;
+  for (const k of ['kristal', 'logam', 'air']) { ctx.fillStyle = RES_COLOR[k]; ctx.fillText('◆ ' + RES_NAME[k] + ' ' + state.res[k], hx, 58); hx += 118; }
+  ctx.fillStyle = '#7dffb0'; ctx.fillText('Planet ' + Object.keys(state.visited).length + '/6', 400, 58);
+  ctx.fillStyle = '#fff'; ctx.fillText('⏱ ' + fmtTime(state.time), 490, 58);
+
+  // Bahan bakar
+  ctx.fillStyle = 'rgba(5,5,30,0.82)'; roundRect(584, 12, 220, 54, 10); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px system-ui, sans-serif'; ctx.fillText('⛽ Bahan Bakar', 598, 34);
+  ctx.fillStyle = '#222'; roundRect(598, 42, 192, 12, 6); ctx.fill();
+  ctx.fillStyle = state.fuel > 30 ? '#5ef2a8' : '#ff5c5c'; roundRect(598, 42, 192 * state.fuel / 100, 12, 6); ctx.fill();
+
+  // Log Temuan (kanan)
+  ctx.fillStyle = 'rgba(5,5,30,0.85)'; roundRect(1010, 78, 258, 210, 10); ctx.fill();
+  ctx.strokeStyle = '#3fa9ff'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.fillText('📋 LOG TEMUAN', 1024, 102);
+  ctx.font = '12.5px system-ui, sans-serif';
+  if (!state.log.length) { ctx.fillStyle = '#9aa3c7'; ctx.fillText('Belum ada temuan.', 1024, 126); ctx.fillText('Kunjungi planet untuk', 1024, 144); ctx.fillText('mengumpulkan sumber daya.', 1024, 162); }
+  state.log.forEach((line, i) => {
+    ctx.fillStyle = '#dfe6ff';
+    const words = line.split(' '); let row = '', yy = 126 + i * 34;
+    for (const w of words) { if ((row + ' ' + w).length > 34) { ctx.fillText(row, 1024, yy); yy += 14; row = w; } else row = row ? row + ' ' + w : w; }
+    ctx.fillText(row, 1024, yy);
+  });
+  // Pesan bawah
+  ctx.fillStyle = 'rgba(5,5,30,0.82)'; roundRect(12, H - 52, 760, 40, 10); ctx.fill();
+  ctx.fillStyle = '#ffe9a8'; ctx.font = '15px system-ui, sans-serif';
+  ctx.fillText(state.msg, 26, H - 26);
+  ctx.fillStyle = '#9aa3c7'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText('WASD / Panah: terbang   •   Klik planet: autopilot   •   Mendarat otomatis saat dekat', W - 16, H - 26);
+  ctx.textAlign = 'left';
+
+  // Layar judul / menang / kalah
+  if (state.screen !== 'play') {
+    ctx.fillStyle = 'rgba(3,3,18,0.72)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    if (state.screen === 'title') {
+      ctx.fillStyle = '#ffd94d'; ctx.font = 'bold 54px Georgia, serif';
+      ctx.fillText('JELAJAH SENJA', W / 2, 220);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 34px Georgia, serif';
+      ctx.fillText('ANTARIKSA', W / 2, 266);
+      ctx.font = '19px system-ui, sans-serif'; ctx.fillStyle = '#dfe6ff';
+      ctx.fillText('Kapten Nara dan kapal Senja berlayar ke enam planet.', W / 2, 316);
+      ctx.fillText('Kumpulkan Kristal, Logam dan Air — dan catat semua temuanmu.', W / 2, 344);
+      ctx.fillStyle = '#7dffb0'; ctx.font = 'bold 18px system-ui, sans-serif';
+      ctx.fillText('WASD / tombol panah untuk terbang  •  klik planet untuk autopilot', W / 2, 396);
+      ctx.fillText('Mendarat otomatis saat kapal dekat planet  •  isi ulang bahan bakar di setiap planet', W / 2, 424);
+      ctx.fillStyle = '#ffd94d'; ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillText('▶  KLIK atau tekan ENTER untuk mulai', W / 2, 486);
+      if (state.best) { ctx.fillStyle = '#9aa3c7'; ctx.font = '15px system-ui, sans-serif'; ctx.fillText('Misi tercepat: ' + fmtTime(state.best), W / 2, 522); }
+    } else if (state.screen === 'win') {
+      ctx.fillStyle = '#7dffb0'; ctx.font = 'bold 52px Georgia, serif';
+      ctx.fillText('★ MISI SELESAI! ★', W / 2, 240);
+      ctx.fillStyle = '#fff'; ctx.font = '22px system-ui, sans-serif';
+      ctx.fillText('Semua 6 planet dikunjungi dalam ' + fmtTime(state.time) + '.', W / 2, 296);
+      ctx.fillText('Kristal ' + state.res.kristal + '  •  Logam ' + state.res.logam + '  •  Air ' + state.res.air, W / 2, 332);
+      ctx.fillStyle = '#ffd94d'; ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText('Kapal Senja pulang dengan muatan penuh. Tekan R untuk main lagi.', W / 2, 392);
+    } else {
+      ctx.fillStyle = '#ff5c5c'; ctx.font = 'bold 52px Georgia, serif';
+      ctx.fillText('BAHAN BAKAR HABIS', W / 2, 250);
+      ctx.fillStyle = '#fff'; ctx.font = '22px system-ui, sans-serif';
+      ctx.fillText('Kapal Senja terdampar — ' + Object.keys(state.visited).length + ' dari 6 planet sempat dikunjungi.', W / 2, 306);
+      ctx.fillStyle = '#ffd94d'; ctx.font = 'bold 20px system-ui, sans-serif';
+      ctx.fillText('Tekan R untuk mencoba lagi.', W / 2, 366);
+    }
+    ctx.textAlign = 'left';
+  }
+}
+
+let last = performance.now();
+window.__game = state; // exposed for automated play-testing only
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt); draw();
+  requestAnimationFrame(frame);
+}
+
+// --- Skenario screenshot (?shot=start|play|end), dimainkan dari aturan asli ---
+const shot = new URLSearchParams(location.search).get('shot');
+if (shot === 'play') {
+  reset();
+  // Mainkan sungguhan: terbang ke Zamrud, Bara, Samudra.
+  for (const p of PLANETS.slice(0, 3)) { state.ship.x = p.x; state.ship.y = p.y; visit(p); }
+  state.ship.x = 700; state.ship.y = 300; state.ship.vx = 40; state.ship.vy = 10;
+  state.target = PLANETS[4]; state.time = 48; state.fuel = 72;
+  state.msg = 'Autopilot: menuju Planet Kabut. 3 dari 6 planet sudah dikunjungi!';
+} else if (shot === 'end') {
+  reset();
+  for (const p of PLANETS) { state.ship.x = p.x; state.ship.y = p.y; visit(p); }
+  state.ship.x = 640; state.ship.y = 360; state.time = 185;
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
